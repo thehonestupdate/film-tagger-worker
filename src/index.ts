@@ -34,7 +34,7 @@ type Env = {
 const jsonHeaders = {
   "Content-Type": "application/json",
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type",
 };
 
@@ -221,6 +221,24 @@ async function listEvaluations(req: Request, env: Env) {
   return json({ evaluations });
 }
 
+async function deleteEvaluation(id: number, env: Env) {
+  if (!Number.isInteger(id) || id <= 0) {
+    return json({ error: "Invalid evaluation id" }, { status: 400 });
+  }
+
+  const existing = await env.DB.prepare("SELECT id FROM evaluations WHERE id = ?").bind(id).first<{ id: number }>();
+  if (!existing) {
+    return json({ error: "Evaluation not found" }, { status: 404 });
+  }
+
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM evaluation_traits WHERE evaluation_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM evaluations WHERE id = ?").bind(id),
+  ]);
+
+  return json({ ok: true, id });
+}
+
 export default {
   async fetch(req: Request, env: Env) {
     if (req.method === "OPTIONS") {
@@ -236,6 +254,11 @@ export default {
 
       if (url.pathname === "/api/evaluations" && req.method === "GET") {
         return await listEvaluations(req, env);
+      }
+
+      const deleteMatch = url.pathname.match(/^\/api\/evaluations\/(\d+)$/);
+      if (deleteMatch && req.method === "DELETE") {
+        return await deleteEvaluation(Number(deleteMatch[1]), env);
       }
 
       return json({ error: "Not found" }, { status: 404 });
